@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "identityswap",
+  "version": "${version}",
+  "name": "IdentitySwap",
+  "description": "Client-side identity swapper. Fetches the skin of a chosen IGN or a fallback default, and replaces all occurrences of your own IGN with the selected name.",
+  "authors": ["L4z"],
+  "contact": {
+    "sources": "https://github.com/Lz4Lz/IdentitySwap"
+  },
+  "license": "All-Rights-Reserved",
+  "icon": "assets/identityswap/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-datagen": [
+      "me.laz.identityswap.client.IdentityswapDataGenerator"
+    ],
+    "client": [
+      "me.laz.identityswap.client.IdentityswapClient"
+    ],
+    "main": [
+      "me.laz.identityswap.Identityswap"
+    ]
+  },
+  "mixins": [
+    "identityswap.mixins.json",
+    {
+      "config": "identityswap.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version}"
+  }
+}

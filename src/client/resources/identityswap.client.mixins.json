@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.laz.identityswap.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "PlayerListHudMixin",
+    "ChatHudMixin",
+    "AbstractClientPlayerEntityMixin",
+    "PlayerListEntryMixin",
+    "PlayerSkinTextureDownloaderAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}
