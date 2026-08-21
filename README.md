@@ -4,15 +4,15 @@ Client-side identity swapper for Minecraft. Fetches the skin of a chosen IGN or 
 
 ## Requirements
 
-- Minecraft Java Edition 1.21.11+
-- Fabric API
-- Fabric Loader
+- Minecraft Java Edition 1.21.11 or 26.2
+- Fabric
+
+Version 1.21.11 is deprecated and has not been updated past initial release.
 
 ## Features
 
 - Client-side name swapping
 - Client-side skin & cape swapping
-- Automatic fallback skin support
 
 ## Usage
 
@@ -46,8 +46,3 @@ Other players will still see `L4z`.
 ```
 
 Restores your original name and skin.
-
-
-
-
-
