@@ -8,7 +8,7 @@
     "ChatHudMixin",
     "AbstractClientPlayerEntityMixin",
     "PlayerListEntryMixin",
-    "PlayerSkinTextureDownloaderAccessor"
+    "SkinTextureDownloaderInvoker"
   ],
   "injectors": {
     "defaultRequire": 1

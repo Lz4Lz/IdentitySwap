@@ -1,32 +1,32 @@
 package me.laz.identityswap.client.util;
 
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 
 public final class TextReplaceUtil {
     private TextReplaceUtil() {}
 
-    public static Text replacePlayerName(Text original, String real, String fake) {
+    public static Component replacePlayerName(Component original, String real, String fake) {
 
         if (!original.getString().contains(real)) return original;
 
-        MutableText result;
+        MutableComponent result;
 
         if (original.getSiblings().isEmpty()) {
             String own = original.getString();
             if (own.contains(real)) {
-                result = Text.literal(own.replace(real, fake));
+                result = Component.literal(own.replace(real, fake));
                 result.setStyle(original.getStyle());
                 return result;
             } else {
                 return original;
             }
         } else {
-            result = Text.literal("");
+            result = Component.literal("");
             result.setStyle(original.getStyle());
         }
 
-        for (Text child : original.getSiblings()) {
+        for (Component child : original.getSiblings()) {
             result.append(replacePlayerName(child, real, fake));
         }
 

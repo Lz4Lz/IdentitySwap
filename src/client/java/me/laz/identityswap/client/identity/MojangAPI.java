@@ -4,40 +4,53 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import me.laz.identityswap.client.IdentityswapClient;
 
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 
 /**
  * Simple Mojang API wrapper:
  * resolve username -> UUID
- * fetch full profile (with skin textures and capes if present)
+ * fetch full profile (with skin textures and cape if present)
  */
 
 public final class MojangAPI {
     private MojangAPI() {}
 
+    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+
     public static String fetchUuidForUsername(String username) {
-        if (username == null || username.isEmpty()) return null;
+        if (username == null || username.isEmpty() || username.length() > 16) {
+            return null;
+        }
 
         try {
-            URL url = new URL("https://api.mojang.com/users/profiles/minecraft/" + username);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create("https://api.mojang.com/users/profiles/minecraft/" + username))
+                    .timeout(Duration.ofSeconds(5))
+                    .GET()
+                    .build();
 
-            if (conn.getResponseCode() != 200) return null;
+            HttpResponse<String> response = HTTP_CLIENT.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString()
+            );
 
-            JsonObject json = JsonParser.parseReader(
-                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)
-            ).getAsJsonObject();
+            if (response.statusCode() != 200) {
+                return null;
+            }
 
-            //IdentityswapClient.LOGGER.info("Fetched UUID: {}", json.get("id").getAsString());
+            JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
 
             return json.get("id").getAsString();
-        } catch (Throwable t) {
-            IdentityswapClient.LOGGER.error("fetching UUID failed", t);
+
+        } catch (IOException | InterruptedException e) {
+            IdentityswapClient.LOGGER.error("Fetching UUID failed", e);
             return null;
         }
     }
@@ -46,20 +59,20 @@ public final class MojangAPI {
         if (UUID == null || UUID.isEmpty()) return null;
 
         try {
-            URL url = new URL("https://sessionserver.mojang.com/session/minecraft/profile/" + UUID + "?unsigned=false");
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + UUID))
+                    .timeout(Duration.ofSeconds(5))
+                    .GET()
+                    .build();
 
-            if (conn.getResponseCode() != 200) return null;
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
 
-            try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
-                JsonObject obj = JsonParser.parseReader(reader).getAsJsonObject();
-                //IdentityswapClient.LOGGER.info("Fetched profile JSON: {}", obj);
-                return obj;
-            }
-        } catch (Throwable t) {
-            IdentityswapClient.LOGGER.error("fetching profile failed", t);
+            if (response.statusCode() != 200) return null;
+
+            return JsonParser.parseString(response.body()).getAsJsonObject();
+
+        } catch (IOException | InterruptedException e) {
+            IdentityswapClient.LOGGER.error("Fetching profile failed", e);
             return null;
         }
     }

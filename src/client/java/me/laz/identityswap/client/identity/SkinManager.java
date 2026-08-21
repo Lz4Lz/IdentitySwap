@@ -2,200 +2,173 @@ package me.laz.identityswap.client.identity;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.NativeImage;
 import me.laz.identityswap.client.IdentityswapClient;
-import me.laz.identityswap.client.mixin.PlayerSkinTextureDownloaderAccessor;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.entity.player.PlayerSkinType;
-import net.minecraft.entity.player.SkinTextures;
-import net.minecraft.util.AssetInfo;
-import net.minecraft.util.Identifier;
+import me.laz.identityswap.client.mixin.SkinTextureDownloaderInvoker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.ClientAsset;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
 
 import java.io.InputStream;
-import java.net.URL;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
-/*
-* SkinManager - Fetches skin from MojangAPI:
-* Handles downloading, decoding, and applying custom player textures
-* */
-
-public class SkinManager {
-
+public final class SkinManager {
     private SkinManager() {}
-    private static final AtomicReference<SkinTextures> cachedSkinTextures = new AtomicReference<>(null);
 
-    public static SkinTextures getSkinTextures() {
-        SkinTextures textures = cachedSkinTextures.get();
-        if (textures != null) return textures;
-        return getFallbackSkin();
+    private static final AtomicReference<PlayerSkin> currentSkin = new AtomicReference<>();
+    private static final AtomicReference<Identifier> currentSkinId = new AtomicReference<>();
+    private static final AtomicReference<Identifier> currentCapeId = new AtomicReference<>();
+
+    // Very hacky race-condition fix.
+    private static final AtomicBoolean fetching = new AtomicBoolean(false);
+
+    public static PlayerSkin getSkinTextures() {
+        PlayerSkin skin = currentSkin.get();
+        return skin != null ? skin : getFallbackSkin();
     }
 
-    public static void clearCache() {
-        cachedSkinTextures.set(null);
+    public static void clear() {
+        Identifier skinId = currentSkinId.getAndSet(null);
+        Identifier capeId = currentCapeId.getAndSet(null);
+        currentSkin.set(null);
+
+        Minecraft.getInstance().execute(() -> {
+            if (skinId != null) Minecraft.getInstance().getTextureManager().release(skinId);
+            if (capeId != null) Minecraft.getInstance().getTextureManager().release(capeId);
+        });
     }
 
-    public static void fetchSkinAsync(String username) {
+    public static boolean fetchSkinAsync(String username) {
+
+        if (!fetching.compareAndSet(false, true)) {
+            return true; // Already running
+        }
+
         new Thread(() -> {
             try {
                 String uuid = MojangAPI.fetchUuidForUsername(username);
                 if (uuid == null) return;
 
                 JsonObject profile = MojangAPI.fetchFullProfile(uuid);
-                if (profile == null || !profile.has("properties")) return;
+                if (profile == null) return;
 
                 String base64 = extractTexturesProperty(profile);
                 if (base64 == null) return;
 
-                String decoded = new String(
-                        Base64.getDecoder().decode(base64),
-                        StandardCharsets.UTF_8
-                );
-
-                JsonObject texturesJson =
-                        JsonParser.parseString(decoded).getAsJsonObject();
-
-                TextureData data = extractTextureData(texturesJson);
+                String decoded = new String(Base64.getDecoder().decode(base64), StandardCharsets.UTF_8);
+                TextureData data = extractTextureData(JsonParser.parseString(decoded).getAsJsonObject());
                 if (data == null) return;
 
                 NativeImage skinImage = downloadImage(data.skinUrl);
-                NativeImage capeImage =
-                        data.capeUrl != null ? downloadImage(data.capeUrl) : null;
+                NativeImage capeImage = data.capeUrl != null ? downloadImage(data.capeUrl) : null;
 
-                MinecraftClient client = MinecraftClient.getInstance();
-                if (client == null) return;
-
-                applyTextures(client, username, skinImage, capeImage, data);
+                applyTextures(username, skinImage, capeImage, data);
                 IdentityswapClient.LOGGER.info("Applied skin: {}", username);
-
             } catch (Throwable t) {
-                IdentityswapClient.LOGGER.error("Failed applying skin ", t);
+                IdentityswapClient.LOGGER.error("Failed applying skin", t);
+            } finally {
+                fetching.set(false);
             }
         }, "IdentitySkinFetcher").start();
+
+        return false; // started
     }
 
-    private static SkinTextures getFallbackSkin() {
-        String fakeName = IdentityManager.getName();
-        if(fakeName == null) return null;
-        UUID fallbackUuid = UUID.nameUUIDFromBytes(fakeName.getBytes());
-        return net.minecraft.client.util.DefaultSkinHelper.getSkinTextures(fallbackUuid);
+
+    private static PlayerSkin getFallbackSkin() {
+        String name = IdentityManager.getName();
+        if (name == null) return null;
+        UUID uuid = UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+        return net.minecraft.client.resources.DefaultPlayerSkin.get(uuid);
     }
 
     private static NativeImage convertLegacySkinIfNeeded(NativeImage image, String url) {
-        if (image == null) return null;
+        if (image == null || image.getHeight() != 32) return image;
 
-        if (image.getHeight() == 32) {
-            return PlayerSkinTextureDownloaderAccessor
-                    .identityswap$remapTexture(image, url);
-        }
-        return image;
+        NativeImage processed = SkinTextureDownloaderInvoker.identityswap$processLegacySkin(image, url);
+        SkinTextureDownloaderInvoker.identityswap$doNotchTransparencyHack(processed, 32, 0, 64, 32);
+        SkinTextureDownloaderInvoker.identityswap$setNoAlpha(processed, 0, 16, 64, 32);
+        return processed;
     }
 
     private static TextureData extractTextureData(JsonObject texturesJson) {
-        JsonObject texturesRoot = texturesJson.getAsJsonObject("textures");
-        if (texturesRoot == null || !texturesRoot.has("SKIN")) return null;
+        JsonObject textures = texturesJson.getAsJsonObject("textures");
+        if (textures == null || !textures.has("SKIN")) return null;
 
-        JsonObject skinObj = texturesRoot.getAsJsonObject("SKIN");
+        JsonObject skinObj = textures.getAsJsonObject("SKIN");
         String skinUrl = skinObj.get("url").getAsString();
-
-        String capeUrl = texturesRoot.has("CAPE")
-                ? texturesRoot.getAsJsonObject("CAPE").get("url").getAsString()
+        String capeUrl = textures.has("CAPE")
+                ? textures.getAsJsonObject("CAPE").get("url").getAsString()
                 : null;
 
-        PlayerSkinType model = PlayerSkinType.WIDE;
+        PlayerModelType model = PlayerModelType.WIDE;
         if (skinObj.has("metadata")) {
-            JsonObject metadata = skinObj.getAsJsonObject("metadata");
-            if (metadata.has("model")
-                    && "slim".equalsIgnoreCase(metadata.get("model").getAsString())) {
-                model = PlayerSkinType.SLIM;
+            JsonObject meta = skinObj.getAsJsonObject("metadata");
+            if (meta.has("model") && "slim".equalsIgnoreCase(meta.get("model").getAsString())) {
+                model = PlayerModelType.SLIM;
             }
         }
-
         return new TextureData(skinUrl, capeUrl, model);
     }
 
     private static NativeImage downloadImage(String url) throws Exception {
-        try (InputStream stream = new URL(url).openStream()) {
-            return NativeImage.read(stream);
+        try (InputStream in = URI.create(url).toURL().openStream()) {
+            return NativeImage.read(in);
         }
     }
 
-    private static void applyTextures(
-            MinecraftClient client,
-            String username,
-            NativeImage skinImage,
-            NativeImage capeImage,
-            TextureData data
-    ) {
-        client.execute(() -> {
+    private static void applyTextures(String username, NativeImage skinImage, NativeImage capeImage, TextureData data) {
+        Minecraft.getInstance().execute(() -> {
             try {
-                Identifier skinId = Identifier.of(
-                        "identityswap",
-                        "fake_skin_" + username.toLowerCase(Locale.ROOT)
-                );
+                String key = username.toLowerCase(Locale.ROOT);
 
+                Identifier skinId = Identifier.fromNamespaceAndPath("identityswap", "fake_skin_" + key);
                 NativeImage finalSkin = convertLegacySkinIfNeeded(skinImage, data.skinUrl);
-
-                client.getTextureManager().registerTexture(
+                Minecraft.getInstance().getTextureManager().register(
                         skinId,
-                        new NativeImageBackedTexture(
-                                () -> "identityswap_skin_" + username,
-                                finalSkin
-                        )
+                        new DynamicTexture(() -> "identityswap_skin_" + username, finalSkin)
                 );
+                currentSkinId.set(skinId);
 
-                AssetInfo.TextureAsset skinAsset = new AssetInfo.SkinAssetInfo(skinId, data.skinUrl);
-                AssetInfo.TextureAsset capeAsset = null;
+                ClientAsset.Texture skinAsset = new ClientAsset.DownloadedTexture(skinId, data.skinUrl);
+                ClientAsset.Texture capeAsset = null;
 
                 if (capeImage != null) {
-                    Identifier capeId = Identifier.of(
-                            "identityswap",
-                            "fake_cape_" + username.toLowerCase(Locale.ROOT)
-                    );
-
-                    client.getTextureManager().registerTexture(
+                    Identifier capeId = Identifier.fromNamespaceAndPath("identityswap", "fake_cape_" + key);
+                    Minecraft.getInstance().getTextureManager().register(
                             capeId,
-                            new NativeImageBackedTexture(
-                                    () -> "identityswap_cape_" + username,
-                                    capeImage
-                            )
+                            new DynamicTexture(() -> "identityswap_cape_" + username, capeImage)
                     );
-                    capeAsset = new AssetInfo.SkinAssetInfo(capeId, data.capeUrl);
+                    currentCapeId.set(capeId);
+                    capeAsset = new ClientAsset.DownloadedTexture(capeId, data.capeUrl);
                 }
 
-                SkinTextures textures = new SkinTextures(
-                        skinAsset,
-                        capeAsset,
-                        null,
-                        data.model,
-                        false
-                );
-                cachedSkinTextures.set(textures);
-
-            } catch(Throwable t) {
+                currentSkin.set(new PlayerSkin(skinAsset, capeAsset, null, data.model, false));
+            } catch (Throwable t) {
                 IdentityswapClient.LOGGER.error("Failed applying textures for {}", username, t);
             }
         });
     }
-    private static String extractTexturesProperty(JsonObject profileJson) {
-        if (!profileJson.has("properties")) return null;
 
-        var props = profileJson.getAsJsonArray("properties");
-
-        for (var elem : props) {
+    private static String extractTexturesProperty(JsonObject profile) {
+        if (!profile.has("properties")) return null;
+        for (var elem : profile.getAsJsonArray("properties")) {
             var obj = elem.getAsJsonObject();
             if ("textures".equals(obj.get("name").getAsString())) {
                 return obj.get("value").getAsString();
             }
         }
-
         return null;
     }
 
-    private record TextureData(String skinUrl, String capeUrl, PlayerSkinType model) {}
+    private record TextureData(String skinUrl, String capeUrl, PlayerModelType model) {}
 }

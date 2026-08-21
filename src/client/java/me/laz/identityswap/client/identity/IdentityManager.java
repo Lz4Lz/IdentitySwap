@@ -1,9 +1,5 @@
 package me.laz.identityswap.client.identity;
 
-import com.mojang.authlib.GameProfile;
-//import me.laz.identityswap.client.IdentityswapClient;
-
-
 public final class IdentityManager {
     private IdentityManager() {}
 
@@ -11,18 +7,22 @@ public final class IdentityManager {
     private static volatile String fakeName;
 
 
-    public static void setIdentity(String name) {
-        if (name == null || name.isEmpty()) return;
+    public static boolean setIdentity(String name) {
+        // Something has gone very wrong if this triggers.
+        if (name == null || name.isEmpty()) return false;
+
         fakeName = name;
         active = true;
-        SkinManager.clearCache();
-        SkinManager.fetchSkinAsync(name);
+
+        SkinManager.clear();
+        return SkinManager.fetchSkinAsync(name);
     }
 
     public static void clearIdentity() {
         fakeName = null;
-        SkinManager.clearCache();
         active = false;
+
+        SkinManager.clear();
     }
 
     public static boolean isActive() { return active; }
