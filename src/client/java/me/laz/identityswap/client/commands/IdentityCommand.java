@@ -1,5 +1,6 @@
 package me.laz.identityswap.client.commands;
 
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import me.laz.identityswap.client.identity.IdentityManager;
@@ -12,6 +13,15 @@ import net.minecraft.network.chat.Component;
 
 public class IdentityCommand {
 
+    private static int clearIdentity(FabricClientCommandSource source) {
+        IdentityManager.clearIdentity();
+        source.sendFeedback(
+                Component.literal("Identity cleared.")
+                        .withStyle(ChatFormatting.RED)
+        );
+        return 1;
+    }
+
     public static void register() {
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
@@ -20,7 +30,7 @@ public class IdentityCommand {
                     .executes(ctx -> {
                         var source = ctx.getSource();
                         source.sendFeedback(
-                                Component.literal("Usage: /identity <name> | off")
+                                Component.literal("Usage: /identity <name> | /identityclear")
                                         .withStyle(ChatFormatting.AQUA)
                         );
                         return 1;
@@ -39,16 +49,11 @@ public class IdentityCommand {
                                 if (client.player.getName().getString().equalsIgnoreCase(name)) {
 
                                     if (IdentityManager.isActive()) {
-                                        IdentityManager.clearIdentity();
-                                        source.sendFeedback(
-                                                Component.literal("Changed back to you.")
-                                                        .withStyle(ChatFormatting.GREEN)
-                                        );
-                                        return 1;
+                                        return clearIdentity(source);
                                     }
 
                                     source.sendFeedback(
-                                            Component.literal("You are you.")
+                                            Component.literal("You are already you.")
                                                     .withStyle(ChatFormatting.GREEN)
                                     );
                                     return 1;
@@ -69,18 +74,15 @@ public class IdentityCommand {
 
                                 return 1;
                             }))
-                    .then(ClientCommands.literal("off")
-                            .executes(ctx -> {
-                                IdentityManager.clearIdentity();
-
-                                var source = ctx.getSource();
-                                source.sendFeedback(
-                                        Component.literal("Identity cleared.")
-                                                .withStyle(ChatFormatting.RED)
-                                );
-                                return 1;
-                            }))
             );
+
+            dispatcher.register(ClientCommands.literal("identityoff")
+                    .executes(ctx -> clearIdentity(ctx.getSource())));
+
+            dispatcher.register(ClientCommands.literal("identityclear")
+                    .executes(ctx -> clearIdentity(ctx.getSource())));
+
         });
+
     }
 }
