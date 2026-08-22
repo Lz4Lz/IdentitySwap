@@ -1,6 +1,6 @@
 # IdentitySwap
 
-Client-side identity swapper for Minecraft. Fetches the skin of a chosen IGN or a fallback default, and replaces all occurrences of your own IGN with the selected name. 
+Client-side identity swapper. Fetches the skin of a chosen IGN or a fallback default, and replaces all occurrences of your own IGN with the selected name. 
 
 ## Requirements
 
