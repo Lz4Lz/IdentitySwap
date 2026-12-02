@@ -28,7 +28,6 @@ public final class SkinManager {
     private static final AtomicReference<Identifier> currentSkinId = new AtomicReference<>();
     private static final AtomicReference<Identifier> currentCapeId = new AtomicReference<>();
 
-    // Very hacky race-condition fix.
     private static final AtomicBoolean fetching = new AtomicBoolean(false);
 
     public static PlayerSkin getSkinTextures() {
